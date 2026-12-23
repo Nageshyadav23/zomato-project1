@@ -1,0 +1,89 @@
+
+pipeline {
+    agent any
+
+    tools {
+        jdk 'java_home'
+        nodejs 'node'
+    }
+
+    environment {
+        SCANNER_HOME = tool 'sonar'
+    }
+
+    stages {
+
+        stage('cleanWS') {
+            steps {
+                cleanWs()
+            }
+        }
+
+        stage('Code') {
+            steps {
+                git 'https://github.com/Nageshyadav23/zomato-project1.git'
+            }
+        }
+
+        stage('QAT') {
+            steps {
+                withSonarQubeEnv('mysonar') {
+                    sh """
+                        $SCANNER_HOME/bin/sonar-scanner \
+                        -Dsonar.projectName=zomato \
+                        -Dsonar.projectKey=zomato
+                    """
+                }
+            }
+        }
+
+        stage('install-dependencies') {
+            steps {
+                sh 'npm install'
+            }
+        }
+
+        stage('dp-check') {
+            steps {
+                dependencyCheck additionalArguments: '--scan ./ --disableYarnAudit --disableNodeAudit',
+                                odcInstallation: 'dp-check'
+
+                dependencyCheckPublisher pattern: '**/dependency-check-report.xml'
+            }
+        }
+
+        stage('image-build') {
+            steps {
+                sh 'docker build -t nageshyadavc/zomato:a1 .'
+            }
+        }
+
+        stage('trivy-fs') {
+            steps {
+                sh 'trivy fs . > trivyfs.txt'
+            }
+        }
+
+        stage('image-scan') {
+            steps {
+                sh 'trivy image nageshyadavc/zomato:a1'
+            }
+        }
+
+        stage('image-push') {
+            steps {
+                script {
+                    withDockerRegistry(credentialsId: 'dockerhub') {
+                        sh 'docker push nageshyadavc/zomato:a1'
+                    }
+                }
+            }
+        }
+
+        stage('deploy-container') {
+            steps {
+                sh 'docker run -itd --name c1 -p 3000:3000 nageshyadavc/zomato:a1'
+            }
+        }
+    }
+}
